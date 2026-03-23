@@ -1,0 +1,12 @@
+services:
+  tagger:
+    image: hulk66/taggerv2:latest
+    ports:
+      - "8000:8000"
+    environment:
+      - VISION_API_KEY=${VISION_API_KEY:-}
+      - VISION_BASE_URL=${VISION_BASE_URL:-}
+      - VISION_MODEL=${VISION_MODEL:-}
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    restart: unless-stopped
