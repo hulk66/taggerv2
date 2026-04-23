@@ -88,4 +88,5 @@ def health() -> dict:
 
 
 if __name__ == "__main__":
+    log.info("Starting server with model %s on %s", config.vision.model, config.vision.base_url)
     uvicorn.run("main:app", host=config.server.host, port=config.server.port, reload=False)

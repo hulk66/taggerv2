@@ -1,12 +1,15 @@
 import base64
 import io
 import json
+import logging
 import re
 from dataclasses import dataclass
 
 import httpx
 import pillow_heif
 from PIL import Image
+
+log = logging.getLogger(__name__)
 
 pillow_heif.register_heif_opener()
 
@@ -35,6 +38,12 @@ def _prepare_image(path: str, max_size: int) -> str:
 
 def _extract_json(text: str) -> dict:
     """Parse JSON from model output, stripping markdown fences if present."""
+    # Strip <think>...</think> reasoning blocks emitted by models like Qwen3
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+
+    if not text:
+        raise ValueError("Model returned no content after stripping <think> blocks")
+
     # Strip ```json ... ``` or ``` ... ``` fences
     match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
     if match:
@@ -44,6 +53,8 @@ def _extract_json(text: str) -> dict:
         match = re.search(r"\{.*\}", text, re.DOTALL)
         if match:
             text = match.group(0)
+        else:
+            raise ValueError(f"No JSON object found in model response: {text!r}")
     return json.loads(text)
 
 
@@ -73,7 +84,7 @@ async def get_tags_and_caption(image_path: str, config) -> TagResult:
     if config.vision.api_key:
         headers["Authorization"] = f"Bearer {config.vision.api_key}"
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
+    async with httpx.AsyncClient(timeout=config.vision.timeout) as client:
         response = await client.post(
             f"{config.vision.base_url.rstrip('/')}/chat/completions",
             json=payload,
@@ -82,7 +93,10 @@ async def get_tags_and_caption(image_path: str, config) -> TagResult:
         if not response.is_success:
             raise RuntimeError(f"HTTP {response.status_code}: {response.text}")
 
-    raw = response.json()["choices"][0]["message"]["content"]
+    body = response.json()
+    log.info("Raw API response body: %s", body)
+    raw = body["choices"][0]["message"]["content"]
+    log.info("Raw model response: %r", raw)
     result = _extract_json(raw)
 
     return TagResult(

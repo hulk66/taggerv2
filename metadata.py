@@ -23,6 +23,7 @@ def write_metadata(path: str, result: TagResult) -> None:
 
     XMP is used for all formats (HEIC, HEIF, JPEG):
       - XMP:Subject         — all keywords (EN + DE combined)
+      - XMP-dc:Description    — English caption (plain, for broad reader compatibility)
       - XMP-dc:Description-en — English caption (language alternative)
       - XMP-dc:Description-de — German caption (language alternative)
 
@@ -39,6 +40,7 @@ def write_metadata(path: str, result: TagResult) -> None:
     _set_list(args, "XMP:Subject", all_tags)
 
     if result.caption_en:
+        args.append(f"-XMP-dc:Description={result.caption_en}")
         args.append(f"-XMP-dc:Description-en={result.caption_en}")
     if result.caption_de:
         args.append(f"-XMP-dc:Description-de={result.caption_de}")

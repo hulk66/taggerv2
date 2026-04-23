@@ -11,6 +11,7 @@ class VisionConfig:
     model: str = "gpt-4o"
     max_tokens: int = 512
     image_max_size: int = 1920
+    timeout: float = 600.0
 
 
 @dataclass
