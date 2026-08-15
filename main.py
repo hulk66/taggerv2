@@ -29,6 +29,22 @@ CONTENT_TYPES = {
 }
 
 
+def _detect_real_format(path: str) -> str | None:
+    """Return the real image format from magic bytes, ignoring the file extension.
+
+    Uploads are frequently mislabeled (e.g. JPEG bytes saved as .heic), which
+    makes exiftool abort with "Not a valid HEIC (looks more like a JPEG)".
+    Returns '.jpg', '.heic', or None if the content is not a recognized image.
+    """
+    with open(path, "rb") as f:
+        head = f.read(16)
+    if head.startswith(b"\xff\xd8\xff"):  # JPEG
+        return ".jpg"
+    if head[4:8] == b"ftyp":  # ISO Base Media (HEIC/HEIF)
+        return ".heic"
+    return None
+
+
 @app.post("/tag")
 async def tag_image(file: UploadFile = File(...)) -> Response:
     filename = file.filename or "image"
@@ -42,13 +58,26 @@ async def tag_image(file: UploadFile = File(...)) -> Response:
 
     with tempfile.TemporaryDirectory() as tmpdir:
         input_path = str(Path(tmpdir) / f"input{suffix}")
-        work_path = str(Path(tmpdir) / f"work{suffix}")
 
         # Save upload
         with open(input_path, "wb") as f:
             shutil.copyfileobj(file.file, f)
 
-        # Copy to work file — exiftool will modify this in-place
+        # Detect the real format from content; uploads are often mislabeled
+        real_fmt = _detect_real_format(input_path)
+        if real_fmt is None:
+            raise HTTPException(
+                status_code=415,
+                detail=f"Unrecognized image content (extension was '{suffix}').",
+            )
+        if real_fmt != suffix:
+            log.warning(
+                "Extension '%s' does not match content format '%s' for %s — auto-correcting",
+                suffix, real_fmt, filename,
+            )
+
+        # Copy to work file (named by real format) — exiftool modifies this in-place
+        work_path = str(Path(tmpdir) / f"work{real_fmt}")
         shutil.copy2(input_path, work_path)
 
         # Get tags and caption from vision API
@@ -74,7 +103,7 @@ async def tag_image(file: UploadFile = File(...)) -> Response:
         with open(work_path, "rb") as f:
             data = f.read()
 
-    media_type = CONTENT_TYPES[suffix]
+    media_type = CONTENT_TYPES[real_fmt]
     return Response(
         content=data,
         media_type=media_type,
@@ -89,4 +118,5 @@ def health() -> dict:
 
 if __name__ == "__main__":
     log.info("Starting server with model %s on %s", config.vision.model, config.vision.base_url)
+    log.info("Build version: 0.2")
     uvicorn.run("main:app", host=config.server.host, port=config.server.port, reload=False)
